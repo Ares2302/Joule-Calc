@@ -1,12 +1,19 @@
 import * as DOM from '../dom.js';
 import { LOCAL_STORAGE_KEY, MAX_HISTORY_ITEMS, HISTORY_ITEMS_PER_PAGE } from '../constants.js';
 import { mostraConfermaModale, mostraMessaggio, copiaTesto } from './ui.js';
+import { normalizeHistory, getReplicaNames, filterHistoryByReplica } from './backup.js';
+import { formatJoule, isOverJouleLimit } from './calculators.js';
+
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[char]));
 
 
 let storicoCalcoli = [];
 let groupSortOrders = {};
 let groupCollapseStates = {}; // Memorizza lo stato (true = collassato)
 let visibleCount = HISTORY_ITEMS_PER_PAGE;
+let filtroReplica = '';
 
 function injectAnimationStyles() {
     const styleId = 'history-animation-styles';
@@ -64,6 +71,46 @@ export function addCalcoloToStorico(calcolo) {
     aggiornaEInterfaccia();
 }
 
+export function getFiltroReplica() {
+    return filtroReplica;
+}
+
+export function setFiltroReplica(replica) {
+    filtroReplica = replica || '';
+    visibleCount = HISTORY_ITEMS_PER_PAGE;
+    aggiornaStorico(DOM.storicoContainer, filterHistoryByReplica(storicoCalcoli, filtroReplica), true, true);
+}
+
+/** Sostituisce l'intero storico (ripristino da backup già validato). */
+export function replaceStorico(items) {
+    storicoCalcoli = normalizeHistory(items).items;
+    groupSortOrders = {};
+    groupCollapseStates = {};
+    filtroReplica = '';
+    aggiornaEInterfaccia();
+}
+
+/** Aggiorna le opzioni del filtro per replica, se presente in pagina. */
+function aggiornaOpzioniFiltroReplica() {
+    const select = document.getElementById('filtroReplica');
+    if (!select) return;
+    const repliche = getReplicaNames(storicoCalcoli);
+    if (filtroReplica && !repliche.includes(filtroReplica)) filtroReplica = '';
+    select.innerHTML = '';
+    const allOption = document.createElement('option');
+    allOption.value = '';
+    allOption.textContent = 'Tutte le repliche';
+    select.appendChild(allOption);
+    repliche.forEach((replica) => {
+        const option = document.createElement('option');
+        option.value = replica;
+        option.textContent = replica;
+        select.appendChild(option);
+    });
+    select.value = filtroReplica;
+    select.closest('[data-filtro-replica]')?.classList.toggle('hidden', repliche.length === 0);
+}
+
 export function isStoricoFull() {
     return storicoCalcoli.length >= MAX_HISTORY_ITEMS;
 }
@@ -75,10 +122,19 @@ export const salvaStorico = () => {
 export const caricaStorico = () => {
     const storicoSalvato = localStorage.getItem(LOCAL_STORAGE_KEY);
     if (storicoSalvato) {
-        storicoCalcoli = JSON.parse(storicoSalvato).map(item => ({ ...item, data: new Date(item.data) }));
+        try {
+            // Normalizzazione non distruttiva: i vecchi elementi senza
+            // replica/nota restano validi; quelli corrotti vengono scartati
+            // solo in memoria, senza riscrivere subito il localStorage.
+            storicoCalcoli = normalizeHistory(JSON.parse(storicoSalvato)).items;
+        } catch (error) {
+            console.warn('Storico salvato non leggibile, parto da storico vuoto:', error);
+            storicoCalcoli = [];
+        }
     }
     visibleCount = HISTORY_ITEMS_PER_PAGE;
-    aggiornaStorico(DOM.storicoContainer, storicoCalcoli, true, true);
+    aggiornaOpzioniFiltroReplica();
+    aggiornaStorico(DOM.storicoContainer, filterHistoryByReplica(storicoCalcoli, filtroReplica), true, true);
     aggiornaStorico(DOM.fullHistoryContent, storicoCalcoli, false, false);
 };
 
@@ -150,7 +206,7 @@ export const copiaGruppoTesto = (peso) => {
     const unitaVelocita = gruppo[0].unita.split(' ')[2];
     const mediaJoule = gruppo.reduce((sum, item) => sum + item.joule, 0) / gruppo.length;
 
-    let testo = `--- Peso: ${peso} ${unitaPeso} (Media: ${mediaJoule.toFixed(2)} J) ---\n`;
+    let testo = `--- Peso: ${peso} ${unitaPeso} (Media: ${formatJoule(mediaJoule)} J) ---\n`;
 
     const calcoliOrdinati = [...gruppo].sort((a, b) => b.data - a.data);
 
@@ -158,7 +214,7 @@ export const copiaGruppoTesto = (peso) => {
         const data = new Date(calcolo.data);
         const dataStr = data.toLocaleDateString('it-IT');
         const oraStr = data.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-        testo += `- ${dataStr} ${oraStr} | ${calcolo.joule.toFixed(2)} J (${calcolo.velocitaOriginale.toFixed(2)} ${unitaVelocita})\n`;
+        testo += `- ${dataStr} ${oraStr} | ${formatJoule(calcolo.joule)} J (${calcolo.velocitaOriginale.toFixed(2)} ${unitaVelocita})${calcolo.replica ? ` [${calcolo.replica}]` : ''}\n`;
     });
 
     testo += '\nCopiato da Joule-Calc';
@@ -189,7 +245,8 @@ function aggiornaEInterfaccia(scrollToTop = true) {
         }
     }
 
-    aggiornaStorico(DOM.storicoContainer, storicoCalcoli, true, true, { animatedItemIds });
+    aggiornaOpzioniFiltroReplica();
+    aggiornaStorico(DOM.storicoContainer, filterHistoryByReplica(storicoCalcoli, filtroReplica), true, true, { animatedItemIds });
     aggiornaStorico(DOM.fullHistoryContent, storicoCalcoli, false, false);
     salvaStorico();
 }
@@ -206,7 +263,7 @@ function createLoadMoreButton(container, storicoSource, showDeleteButtons, isPag
 
     const loadMoreButton = document.createElement('button');
     loadMoreButton.id = 'load-more-history';
-    loadMoreButton.className = 'mt-4 w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded transition-colors duration-200';
+    loadMoreButton.className = 'mt-4 w-full min-h-[48px] bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded transition-colors duration-200';
     loadMoreButton.textContent = `Mostra altri ${itemsToLoad} (ne rimangono ${remainingItems})`;
     
     loadMoreButton.addEventListener('click', () => {
@@ -229,7 +286,10 @@ export const aggiornaStorico = (container = DOM.storicoContainer, storicoSource 
     container.innerHTML = '';
 
     if (storicoSource.length === 0) {
-        container.innerHTML = `<div class="text-center text-gray-500 dark:text-gray-400 py-10">Lo storico dei calcoli apparirà qui.</div>`;
+        const messaggio = (container === DOM.storicoContainer && filtroReplica && storicoCalcoli.length > 0)
+            ? `Nessun calcolo per la replica "${escapeHtml(filtroReplica)}".`
+            : 'Lo storico dei calcoli apparirà qui.';
+        container.innerHTML = `<div class="text-center text-gray-500 dark:text-gray-400 py-10">${messaggio}</div>`;
         if (container === DOM.storicoContainer) {
             DOM.maxJouleInfoContainer.classList.add('hidden');
         }
@@ -323,7 +383,7 @@ export const aggiornaStorico = (container = DOM.storicoContainer, storicoSource 
         
         const mediaText = document.createElement('span');
         mediaText.className = 'flex items-center gap-2';
-        mediaText.textContent = `Media Joule (${peso} ${unitaPeso}): ${mediaGruppo.toFixed(2)} J`;
+        mediaText.textContent = `Media Joule (${peso} ${unitaPeso}): ${formatJoule(mediaGruppo)} J`;
         mediaText.prepend(collapseIcon);
 
         mediaItem.appendChild(mediaText);
@@ -408,9 +468,17 @@ export const aggiornaStorico = (container = DOM.storicoContainer, storicoSource 
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
                 </button>` : '';
 
+            const replicaHtml = calcolo.replica
+                ? `<p class="text-xs font-semibold text-indigo-700 dark:text-indigo-300">${escapeHtml(calcolo.replica)}</p>` : '';
+            const serieHtml = Array.isArray(calcolo.serieTiri) && calcolo.serieTiri.length > 0
+                ? `<p class="text-xs text-gray-500 dark:text-gray-400">Serie cronografo: ${calcolo.serieTiri.length} tiri (media)</p>` : '';
+            const overLimitHtml = isOverJouleLimit(calcolo.joule)
+                ? `<span class="ml-1 bg-red-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">sopra 1 J</span>` : '';
             itemDiv.innerHTML = `
                 <div>
-                    <p class="text-sm font-medium dark:text-white">Joule: <span class="font-bold">${calcolo.joule.toFixed(2)}</span></p>
+                    <p class="text-sm font-medium dark:text-white">Joule: <span class="font-bold">${formatJoule(calcolo.joule)}</span>${overLimitHtml}</p>
+                    ${replicaHtml}
+                    ${serieHtml}
                     <p class="text-xs text-gray-500 dark:text-gray-400">${new Date(calcolo.data).toLocaleString()}</p>
                 </div>
                 <div class="flex items-center gap-2">
@@ -439,9 +507,9 @@ export const aggiornaStorico = (container = DOM.storicoContainer, storicoSource 
         DOM.maxJouleInfoContainer.classList.remove('hidden');
         DOM.maxJouleDetails.innerHTML = `
             <p>
-                Il risultato più alto è di <span class="font-bold text-lg">${maxJoule.toFixed(2)} J</span>,
+                Il risultato più alto è di <span class="font-bold text-lg">${formatJoule(maxJoule)} J</span>,
                 ottenuto con un pallino da <span class="font-bold">${maxCalcolo.pesoOriginale.toFixed(2)} ${maxCalcolo.unita.split(' ')[0]}</span>
-                e una velocità di <span class="font-bold">${maxCalcolo.velocitaOriginale.toFixed(2)} ${maxCalcolo.unita.split(' ')[2]}</span>.
+                e una velocità di <span class="font-bold">${maxCalcolo.velocitaOriginale.toFixed(2)} ${maxCalcolo.unita.split(' ')[2]}</span>${maxCalcolo.replica ? ` con la replica <span class="font-bold">${escapeHtml(maxCalcolo.replica)}</span>` : ''}.
             </p>
             <p class="text-xs text-gray-600 dark:text-gray-400 mt-2">Registrato il: ${new Date(maxCalcolo.data).toLocaleString()}</p>
         `;

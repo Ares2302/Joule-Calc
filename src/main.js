@@ -27,7 +27,8 @@ import {
   aggiornaOpzioniClick,
   showHelpModal,
 } from './modules/ui.js';
-import { calculateJoule, calculateInverseVelocity, calculateMOA } from './modules/calculators.js';
+import { calculateJoule, calculateInverseVelocity, calculateMOA, formatJoule, isOverJouleLimit } from './modules/calculators.js';
+import { initFieldFeatures } from './modules/features.js';
 
 /**
  * Sovrascrive la funzione originale per gestire la cronologia del browser.
@@ -319,7 +320,8 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const joule = calculateJoule(peso, velocita, isImperiale);
         playClickSound(); // Esegui il suono solo se il calcolo ha successo
-        DOM.risultatoDiv.innerHTML = `<span class="font-semibold">Energia in Joule:</span> <span id="joule-value" class="font-bold text-xl">${joule.toFixed(2)}</span>`;
+        DOM.risultatoDiv.innerHTML = `<span class="font-semibold">Energia in Joule:</span> <span id="joule-value" class="font-bold text-xl">${formatJoule(joule)}</span>`;
+        DOM.avvisoJoule.classList.toggle('hidden', !isOverJouleLimit(joule));
         DOM.risultatoDiv.classList.remove('hidden', 'bg-red-100', 'dark:bg-red-900');
         triggerAnimation(DOM.risultatoDiv);
         DOM.risultatoDiv.classList.add('bg-indigo-100', 'dark:bg-indigo-900');
@@ -329,6 +331,7 @@ document.addEventListener('DOMContentLoaded', () => {
           mostraMessaggio('Storico pieno! Il calcolo non è stato salvato.', false);
         } else {
           DOM.avvisoStorico.classList.add('hidden');
+          const replica = DOM.replicaInput.value.trim();
           const nuovoCalcolo = {
             id: Date.now() + Math.random(),
             pesoOriginale: peso,
@@ -336,6 +339,7 @@ document.addEventListener('DOMContentLoaded', () => {
             unita: isImperiale ? 'gr e fps' : 'g e m/s',
             joule,
             data: new Date(),
+            ...(replica ? { replica } : {}),
           };
           addCalcoloToStorico(nuovoCalcolo);
           mostraMessaggio('Calcolo salvato nello storico!');
@@ -344,6 +348,7 @@ document.addEventListener('DOMContentLoaded', () => {
         DOM.velocitaInput.value = '';
         if (document.activeElement) document.activeElement.blur();
       } catch (error) {
+        DOM.avvisoJoule.classList.add('hidden');
         DOM.risultatoDiv.innerHTML = `<span class="font-semibold text-red-700 dark:text-red-200">Per favore, inserisci valori numerici validi.</span>`;
         DOM.risultatoDiv.classList.remove('hidden', 'bg-indigo-100', 'dark:bg-indigo-900');
         DOM.risultatoDiv.classList.add('bg-red-100', 'dark:bg-red-900');
@@ -508,8 +513,9 @@ document.addEventListener('DOMContentLoaded', () => {
           clickValue: parseFloat(DOM.moaPerClickSelect.value),
         };
 
-        // Controlla che la distanza sia un numero valido e che almeno una deviazione sia stata inserita (anche 0 è valido).
-        if (isNaN(params.distance) || params.distance <= 0 || (isNaN(params.drop) && isNaN(params.drift))) {
+        // Distanza valida e almeno una deviazione diversa da zero
+        // (i valori negativi sono ammessi e ribaltano la direzione).
+        if (isNaN(params.distance) || params.distance <= 0 || (params.drop === 0 && params.drift === 0)) {
             throw new Error("Dati di input non validi per il calcolo MOA.");
         }
 
@@ -596,6 +602,18 @@ document.addEventListener('DOMContentLoaded', () => {
         applyTheme(newTheme);
     }, { passive: true });
 
+    // Funzionalità da campo (preset, cronografo, backup, filtro replica)
+    initFieldFeatures({
+        getUnitSystem: () => localStorage.getItem(UNIT_SYSTEM_KEY) || 'metrico',
+        vibrate,
+        playClickSound,
+    });
+    const REPLICA_KEY = 'jouleCalcReplica';
+    DOM.replicaInput.value = localStorage.getItem(REPLICA_KEY) || '';
+    DOM.replicaInput.addEventListener('change', () => {
+        localStorage.setItem(REPLICA_KEY, DOM.replicaInput.value.trim());
+    });
+
     // Inizializzazione al caricamento
     applyTheme(getTheme());
     aggiornaOpzioniClick();
@@ -603,8 +621,8 @@ document.addEventListener('DOMContentLoaded', () => {
     setUnita(savedUnit);
 
     // Mostra il risultato MOA di default all'avvio
-    const defaultMoaParams = { isMrad: DOM.opticUnitSwitch.checked, dropDirection: 'Down', driftDirection: 'Right' };
-    updateMoaResult({ value: 0, clicks: 0 }, { value: 0, clicks: 0 }, defaultMoaParams);
+    const defaultMoaParams = { isMrad: DOM.opticUnitSwitch.checked };
+    updateMoaResult({ value: 0, clicks: 0, direction: 'none' }, { value: 0, clicks: 0, direction: 'none' }, defaultMoaParams);
 
     // --- Gestione Tasto Indietro per i Modali ---
     window.addEventListener('popstate', (event) => {
@@ -754,31 +772,36 @@ document.addEventListener('DOMContentLoaded', () => {
     // Applica stili responsivi allo storico già caricato all'avvio
     makeHistoryItemsResponsive(DOM.panelJoule);
 
-    // Funzione helper per aggiornare il risultato MOA
+    // Funzione helper per aggiornare il risultato MOA.
+    // La direzione arriva dal calcolo firmato: elevation.direction è
+    // 'up'|'down'|'none', windage.direction è 'left'|'right'|'none'.
     function updateMoaResult(elevation, windage, params) {
-        const { isMrad, driftDirection, dropDirection } = params;
+        const { isMrad } = params;
         const unitLabel = isMrad ? 'MRAD' : 'MOA';
 
-        // Definisci le icone SVG per le frecce direzionali
-        const iconUp = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="inline-block w-4 h-4 mr-1 align-text-bottom"><path fill-rule="evenodd" d="M10 17a.75.75 0 0 1-.75-.75V5.56l-2.72 2.72a.75.75 0 0 1-1.06-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-1.06 1.06L10.75 5.56v10.69a.75.75 0 0 1-.75.75Z" clip-rule="evenodd" /></svg>`;
-        const iconDown = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="inline-block w-4 h-4 mr-1 align-text-bottom"><path fill-rule="evenodd" d="M10 3a.75.75 0 0 1 .75.75v10.69l2.72-2.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 12.78a.75.75 0 1 1 1.06-1.06l2.72 2.72V3.75A.75.75 0 0 1 10 3Z" clip-rule="evenodd" /></svg>`;
-        const iconLeft = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="inline-block w-4 h-4 mr-1 align-text-bottom"><path fill-rule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.56l2.72 2.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 1 1 1.06 1.06L5.56 9.25H16.25A.75.75 0 0 1 17 10Z" clip-rule="evenodd" /></svg>`;
-        const iconRight = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="inline-block w-4 h-4 mr-1 align-text-bottom"><path fill-rule="evenodd" d="M3 10a.75.75 0 0 1 .75-.75h10.69l-2.72-2.72a.75.75 0 1 1 1.06-1.06l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 1 1-1.06-1.06L14.44 10.75H3.75A.75.75 0 0 1 3 10Z" clip-rule="evenodd" /></svg>`;
+        const icons = {
+            up: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="inline-block w-4 h-4 mr-1 align-text-bottom"><path fill-rule="evenodd" d="M10 17a.75.75 0 0 1-.75-.75V5.56l-2.72 2.72a.75.75 0 0 1-1.06-1.06l4.25-4.25a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1-1.06 1.06L10.75 5.56v10.69a.75.75 0 0 1-.75.75Z" clip-rule="evenodd" /></svg>`,
+            down: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="inline-block w-4 h-4 mr-1 align-text-bottom"><path fill-rule="evenodd" d="M10 3a.75.75 0 0 1 .75.75v10.69l2.72-2.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 12.78a.75.75 0 1 1 1.06-1.06l2.72 2.72V3.75A.75.75 0 0 1 10 3Z" clip-rule="evenodd" /></svg>`,
+            left: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="inline-block w-4 h-4 mr-1 align-text-bottom"><path fill-rule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.56l2.72 2.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 1 1 1.06 1.06L5.56 9.25H16.25A.75.75 0 0 1 17 10Z" clip-rule="evenodd" /></svg>`,
+            right: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="inline-block w-4 h-4 mr-1 align-text-bottom"><path fill-rule="evenodd" d="M3 10a.75.75 0 0 1 .75-.75h10.69l-2.72-2.72a.75.75 0 1 1 1.06-1.06l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 1 1-1.06-1.06L14.44 10.75H3.75A.75.75 0 0 1 3 10Z" clip-rule="evenodd" /></svg>`,
+        };
 
-        // Scegli l'icona corretta in base alla direzione
-        const alzoDirectionText = dropDirection === 'Down' ? 'ALZA' : 'ABBASSA';
-        const alzoIcon = alzoDirectionText === 'ALZA' ? iconUp : iconDown;
+        const signed = (value, decimals = 2) => `${value > 0 ? '+' : ''}${value.toFixed(decimals)}`;
 
-        const derivaDirectionText = driftDirection === 'Right' ? 'SINISTRA' : 'DESTRA';
-        const derivaIcon = derivaDirectionText === 'SINISTRA' ? iconLeft : iconRight;
+        const card = (titolo, correction, directionText) => {
+            if (correction.direction === 'none' || correction.clicks === 0) {
+                return `<div class="p-3 bg-purple-200/50 dark:bg-gray-800/50 rounded-lg shadow-inner"><p class="text-sm font-medium text-gray-600 dark:text-gray-300">${titolo}</p><p class="text-2xl font-bold text-purple-800 dark:text-purple-300 my-1">0 Clicks</p><p class="text-sm text-gray-700 dark:text-gray-400">(0.00 ${unitLabel})</p><p class="text-xs font-semibold text-gray-500 dark:text-gray-300 mt-2">NESSUNA CORREZIONE</p></div>`;
+            }
+            return `<div class="p-3 bg-purple-200/50 dark:bg-gray-800/50 rounded-lg shadow-inner"><p class="text-sm font-medium text-gray-600 dark:text-gray-300">${icons[correction.direction]}${titolo}</p><p class="text-2xl font-bold text-purple-800 dark:text-purple-300 my-1">${Math.abs(correction.clicks).toFixed(0)} Clicks</p><p class="text-sm text-gray-700 dark:text-gray-400">(${signed(correction.value)} ${unitLabel} · ${signed(correction.clicks, 1)} click)</p><p class="text-xs font-semibold text-gray-500 dark:text-gray-300 mt-2">${directionText}</p></div>`;
+        };
 
-        const elevationHTML = elevation.clicks >= 0 ? `<div class="p-3 bg-purple-200/50 dark:bg-gray-800/50 rounded-lg shadow-inner"><p class="text-sm font-medium text-gray-600 dark:text-gray-300">${alzoIcon}Alzo</p><p class="text-2xl font-bold text-purple-800 dark:text-purple-300 my-1">${elevation.clicks.toFixed(0)} Clicks</p><p class="text-sm text-gray-700 dark:text-gray-400">(${elevation.value.toFixed(1)} ${unitLabel})</p><p class="text-xs font-semibold text-gray-500 dark:text-gray-300 mt-2">${alzoDirectionText}</p></div>` : '';
-        const windageHTML = windage.clicks >= 0 ? `<div class="p-3 bg-purple-200/50 dark:bg-gray-800/50 rounded-lg shadow-inner"><p class="text-sm font-medium text-gray-600 dark:text-gray-300">${derivaIcon}Deriva</p><p class="text-2xl font-bold text-purple-800 dark:text-purple-300 my-1">${windage.clicks.toFixed(0)} Clicks</p><p class="text-sm text-gray-700 dark:text-gray-400">(${windage.value.toFixed(1)} ${unitLabel})</p><p class="text-xs font-semibold text-gray-500 dark:text-gray-300 mt-2">VERSO ${derivaDirectionText}</p></div>` : '';
-        const footerHTML = (elevation.clicks > 0 || windage.clicks > 0) ? `<p class="text-xs text-gray-500 dark:text-gray-400 mt-4 text-center">(Click: ${DOM.moaPerClickSelect.options[DOM.moaPerClickSelect.selectedIndex].text.replace(' per Click', '')})</p>` : '';
+        const elevationHTML = card('Alzo', elevation, elevation.direction === 'up' ? 'ALZA' : 'ABBASSA');
+        const windageHTML = card('Deriva', windage, windage.direction === 'left' ? 'VERSO SINISTRA' : 'VERSO DESTRA');
+        const footerHTML = (elevation.clicks !== 0 || windage.clicks !== 0)
+            ? `<p class="text-xs text-gray-500 dark:text-gray-400 mt-4 text-center">(Click: ${DOM.moaPerClickSelect.options[DOM.moaPerClickSelect.selectedIndex].text.replace(' per Click', '')} · segno + = alza / verso sinistra, − = abbassa / verso destra)</p>`
+            : '';
 
-        const resultHTML = `<div class="grid grid-cols-2 gap-4 text-center">${elevationHTML}${windageHTML}</div>${footerHTML}`;
-
-        DOM.risultatoMoaDiv.innerHTML = resultHTML;
+        DOM.risultatoMoaDiv.innerHTML = `<div class="grid grid-cols-2 gap-4 text-center">${elevationHTML}${windageHTML}</div>${footerHTML}`;
         DOM.risultatoMoaDiv.classList.remove('hidden', 'bg-red-100', 'dark:bg-red-900');
         DOM.risultatoMoaDiv.classList.add('bg-purple-100', 'dark:bg-purple-900');
     }

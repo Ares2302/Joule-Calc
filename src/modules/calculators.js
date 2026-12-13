@@ -1,4 +1,6 @@
-import { GRAIN_TO_GRAM, FPS_TO_MPS } from '../constants.js';
+import { GRAIN_TO_GRAM, FPS_TO_MPS, JOULE_LIMIT } from '../constants.js';
+
+const isPositiveFinite = (value) => Number.isFinite(value) && value > 0;
 
 /**
  * Calcola l'energia in Joule.
@@ -9,7 +11,7 @@ import { GRAIN_TO_GRAM, FPS_TO_MPS } from '../constants.js';
  * @throws {Error} Se i valori di input non sono validi.
  */
 export function calculateJoule(peso, velocita, isImperiale) {
-    if (isNaN(peso) || isNaN(velocita) || peso <= 0 || velocita <= 0) {
+    if (!isPositiveFinite(peso) || !isPositiveFinite(velocita)) {
         throw new Error('Valori di input non validi.');
     }
 
@@ -31,16 +33,13 @@ export function calculateJoule(peso, velocita, isImperiale) {
  * @throws {Error} Se i valori di input non sono validi.
  */
 export function calculateInverseVelocity(joule, peso, isImperiale) {
-    if (isNaN(joule) || isNaN(peso) || joule <= 0 || peso <= 0) {
+    if (!isPositiveFinite(joule) || !isPositiveFinite(peso)) {
         throw new Error('Valori di input non validi.');
     }
 
-    let pesoKg;
-    if (isImperiale) {
-        pesoKg = (peso * GRAIN_TO_GRAM) / 1000;
-    } else {
-        pesoKg = peso / 1000;
-    }
+    const pesoKg = isImperiale
+        ? (peso * GRAIN_TO_GRAM) / 1000
+        : peso / 1000;
 
     const mps = Math.sqrt((2 * joule) / pesoKg);
     const fps = mps / FPS_TO_MPS;
@@ -48,34 +47,122 @@ export function calculateInverseVelocity(joule, peso, isImperiale) {
     return { mps, fps };
 }
 
+/** True se l'energia supera il limite di riferimento (1 J). */
+export function isOverJouleLimit(joule, limit = JOULE_LIMIT) {
+    return Number.isFinite(joule) && joule > limit;
+}
+
 /**
- * Calcola la correzione MOA/MRAD.
- * @param {object} params - I parametri per il calcolo.
- * @returns {{elevation: object, windage: object}} I valori di correzione.
- * @throws {Error} Se i valori di input non sono validi.
+ * Formatta un valore in Joule. Vicino al limite di 1 J (tra 0,90 e 1,10 J)
+ * usa tre decimali, così 0,996 J e 1,004 J restano distinguibili a colpo
+ * d'occhio; altrove usa i consueti due decimali.
+ */
+export function formatJoule(joule) {
+    if (!Number.isFinite(joule)) return '—';
+    const vicinoAlLimite = joule >= JOULE_LIMIT * 0.9 && joule <= JOULE_LIMIT * 1.1;
+    return joule.toFixed(vicinoAlLimite ? 3 : 2);
+}
+
+/**
+ * Calcola la correzione MOA/MRAD con direzione.
+ *
+ * Convenzione dei segni (coerente con i selettori di direzione in UI):
+ * - `drop` è lo spostamento verticale del colpo in cm; con direzione
+ *   "Down" un valore positivo significa colpo sotto il punto mirato e la
+ *   correzione è verso l'alto (valore/click positivi, direction "up").
+ *   Direzione "Up" o un valore negativo ribaltano il segno: colpo sopra,
+ *   correzione verso il basso (negativa, direction "down").
+ * - `drift` è lo spostamento orizzontale in cm; con direzione "Right" un
+ *   valore positivo significa colpo a destra e la correzione è verso
+ *   sinistra (positiva, direction "left"). Direzione "Left" o un valore
+ *   negativo danno correzione verso destra (negativa, direction "right").
+ * Una deviazione pari a zero dà correzione zero con direction "none".
+ *
+ * @param {object} params
+ * @param {boolean} params.isMrad - True per MRAD, false per MOA.
+ * @param {number} params.distance - Distanza al bersaglio in metri (> 0).
+ * @param {number} [params.drop] - Spostamento verticale in cm (può essere negativo).
+ * @param {number} [params.drift] - Spostamento orizzontale in cm (può essere negativo).
+ * @param {string} [params.dropDirection] - "Down" (default) oppure "Up".
+ * @param {string} [params.driftDirection] - "Right" (default) oppure "Left".
+ * @param {number} params.clickValue - Valore di un click in MOA/MRAD (> 0).
+ * @returns {{elevation: {value:number, clicks:number, direction:string},
+ *            windage: {value:number, clicks:number, direction:string}}}
+ * @throws {Error} Se distanza/click non sono validi o entrambe le deviazioni sono zero.
  */
 export function calculateMOA(params) {
-    const { isMrad, distance, drop, drift, clickValue } = params;
+    const {
+        isMrad,
+        distance,
+        drop = 0,
+        drift = 0,
+        dropDirection = 'Down',
+        driftDirection = 'Right',
+        clickValue,
+    } = params ?? {};
 
-    if (isNaN(distance) || distance <= 0 || (drop <= 0 && drift <= 0)) {
+    if (!isPositiveFinite(distance) || !isPositiveFinite(clickValue)
+        || !Number.isFinite(drop) || !Number.isFinite(drift)
+        || (drop === 0 && drift === 0)) {
         throw new Error('Distanza o deviazione non valide.');
     }
 
-    const calculateCorrection = (deviation) => {
-        if (deviation <= 0) return { value: 0, clicks: 0 };
+    // Deviazione con segno dal punto di vista della correzione da applicare.
+    const signedElevation = dropDirection === 'Up' ? -drop : drop;
+    const signedWindage = driftDirection === 'Left' ? -drift : drift;
+
+    const toCorrection = (signedDeviation, positiveDirection, negativeDirection) => {
+        if (signedDeviation === 0) {
+            return { value: 0, clicks: 0, direction: 'none' };
+        }
         let value;
         if (isMrad) {
-            value = deviation / (distance / 10);
+            // 1 MRAD copre distanza/10 cm (10 cm a 100 m).
+            value = signedDeviation / (distance / 10);
         } else {
             const MOA_AT_100M_IN_CM = 2.9089;
-            value = (deviation / distance) * 100 / MOA_AT_100M_IN_CM;
+            value = (signedDeviation / distance) * 100 / MOA_AT_100M_IN_CM;
         }
-        const clicks = value / clickValue;
-        return { value, clicks };
+        return {
+            value,
+            clicks: value / clickValue,
+            direction: signedDeviation > 0 ? positiveDirection : negativeDirection,
+        };
     };
 
     return {
-        elevation: calculateCorrection(drop),
-        windage: calculateCorrection(drift),
+        elevation: toCorrection(signedElevation, 'up', 'down'),
+        windage: toCorrection(signedWindage, 'left', 'right'),
+    };
+}
+
+/**
+ * Statistiche di una serie di tiri al cronografo.
+ * La deviazione standard è quella campionaria (n-1); con un solo tiro è 0.
+ * @param {number[]} values - Velocità misurate, tutte > 0.
+ * @returns {{count:number, mean:number, min:number, max:number, range:number, stdDev:number}}
+ * @throws {Error} Se la serie è vuota o contiene valori non validi.
+ */
+export function calculateChronographStats(values) {
+    if (!Array.isArray(values) || values.length === 0
+        || values.some((value) => !isPositiveFinite(value))) {
+        throw new Error('Serie di tiri non valida.');
+    }
+
+    const count = values.length;
+    const mean = values.reduce((sum, value) => sum + value, 0) / count;
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const variance = count > 1
+        ? values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (count - 1)
+        : 0;
+
+    return {
+        count,
+        mean,
+        min,
+        max,
+        range: max - min,
+        stdDev: Math.sqrt(variance),
     };
 }
