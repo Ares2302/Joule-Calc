@@ -1,5 +1,6 @@
 import { mostraMessaggio } from './modules/ui.js';
 import { getStorico } from './modules/history.js';
+import { formatJoule } from './modules/calculators.js';
 
 export const handleEnterKey = (currentInput, nextElementOrAction) => {
     currentInput.addEventListener('keydown', (event) => {
@@ -21,7 +22,7 @@ export const esportaStoricoCSV = () => {
         return;
     }
 
-    const header = ['Data', 'Ora', 'Peso', 'Unita Peso', 'Velocita', 'Unita Velocita', 'Joule'];
+    const header = ['Data', 'Ora', 'Peso', 'Unita Peso', 'Velocita', 'Unita Velocita', 'Joule', 'Replica'];
     const csvRows = [header.join(',')];
     const sortedStorico = [...storicoCalcoli].sort((a, b) => a.data - b.data);
 
@@ -34,7 +35,8 @@ export const esportaStoricoCSV = () => {
         const unitaVelocita = unitaParts[2];
         const row = [
             dataStr, oraStr, calcolo.pesoOriginale.toFixed(2), unitaPeso,
-            calcolo.velocitaOriginale.toFixed(2), unitaVelocita, calcolo.joule.toFixed(3)
+            calcolo.velocitaOriginale.toFixed(2), unitaVelocita, calcolo.joule.toFixed(3),
+            calcolo.replica || ''
         ];
         const escapedRow = row.map(field => `"${String(field).replace(/"/g, '""')}"`);
         csvRows.push(escapedRow.join(','));
@@ -84,20 +86,20 @@ export const generaTestoCondivisione = () => {
         const unitaVelocita = gruppo.unita.split(' ')[2];
         const mediaJoule = gruppo.calcoli.reduce((sum, item) => sum + item.joule, 0) / gruppo.calcoli.length;
         
-        testo += `--- Peso: ${peso} ${unitaPeso} (Media: ${mediaJoule.toFixed(2)} J) ---\n`;
+        testo += `--- Peso: ${peso} ${unitaPeso} (Media: ${formatJoule(mediaJoule)} J) ---\n`;
         const calcoliOrdinati = [...gruppo.calcoli].sort((a, b) => b.data - a.data);
         calcoliOrdinati.forEach(calcolo => {
             const data = new Date(calcolo.data);
             const dataStr = data.toLocaleDateString('it-IT');
             const oraStr = data.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-            testo += `- ${dataStr} ${oraStr} | ${calcolo.joule.toFixed(2)} J (${calcolo.velocitaOriginale.toFixed(2)} ${unitaVelocita})\n`;
+            testo += `- ${dataStr} ${oraStr} | ${formatJoule(calcolo.joule)} J (${calcolo.velocitaOriginale.toFixed(2)} ${unitaVelocita})${calcolo.replica ? ` [${calcolo.replica}]` : ''}\n`;
         });
         testo += '\n';
     });
 
     const maxJouleCalc = storicoCalcoli.reduce((max, current) => (current.joule > max.joule ? current : max), storicoCalcoli[0]);
     testo += `--- Risultato Massimo ---\n`;
-    testo += `Il valore più alto registrato è ${maxJouleCalc.joule.toFixed(2)} J con un pallino da ${maxJouleCalc.pesoOriginale.toFixed(2)} ${maxJouleCalc.unita.split(' ')[0]} a ${maxJouleCalc.velocitaOriginale.toFixed(2)} ${maxJouleCalc.unita.split(' ')[2]}.\n`;
+    testo += `Il valore più alto registrato è ${formatJoule(maxJouleCalc.joule)} J con un pallino da ${maxJouleCalc.pesoOriginale.toFixed(2)} ${maxJouleCalc.unita.split(' ')[0]} a ${maxJouleCalc.velocitaOriginale.toFixed(2)} ${maxJouleCalc.unita.split(' ')[2]}${maxJouleCalc.replica ? ` (replica: ${maxJouleCalc.replica})` : ''}.\n`;
 
     return testo;
 };

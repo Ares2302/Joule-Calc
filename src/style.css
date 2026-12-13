@@ -158,7 +158,10 @@
 /* 7. Pulsanti per Pesi Predefiniti
    ========================================================================== */
 .preset-button {
-  @apply bg-gray-200 text-gray-800 text-xs font-semibold py-1 px-3 rounded-full transition-colors duration-200 cursor-pointer hover:bg-gray-300 dark:bg-gray-600 dark:text-gray-200 dark:hover:bg-gray-500;
+  @apply bg-gray-200 text-gray-900 text-base font-bold min-h-[48px] py-2 px-4 rounded-full border-2 border-gray-400 transition-colors duration-200 cursor-pointer hover:bg-gray-300 dark:bg-gray-700 dark:text-white dark:border-gray-400 dark:hover:bg-gray-600;
+}
+.preset-button-active {
+  @apply bg-indigo-600 text-white border-indigo-800 hover:bg-indigo-600 dark:bg-indigo-500 dark:hover:bg-indigo-500;
 }
 
 /* Stili per il pulsante di unità attivo */
@@ -236,3 +239,25 @@ button, .tab-button, h1, h2, h3, label, .toggle-switch {
           height: calc(100vh - var(--title-bar-height));
         }
       }
+
+/* Uso sul campo: target touch grandi, testo leggibile al sole.
+   Input a 16px per evitare lo zoom automatico su iOS. */
+button {
+  min-height: 44px;
+}
+input[type="number"],
+input[type="text"],
+select {
+  min-height: 48px;
+  font-size: 16px;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #4f46e5;
+  outline-offset: 2px;
+}
+.tab-button {
+  min-height: 48px;
+  font-size: 1rem;
+}

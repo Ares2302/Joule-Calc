@@ -1,86 +1,98 @@
 # Joule-Calc
 
-**Joule-Calc** è una Progressive Web App (PWA) moderna e completa, progettata per gli appassionati di softair e tiro. Offre un set di strumenti avanzati per calcolare l'energia (Joule), la velocità e la compensazione dell'ottica, il tutto in un'interfaccia reattiva e facile da usare.
+**Joule-Calc** è una Progressive Web App (PWA) per softair e tiro: calcola
+l'energia in Joule, la velocità necessaria per un'energia target e la
+compensazione dell'ottica in MOA/MRAD. Funziona offline, si installa su
+telefono e desktop e salva lo storico dei calcoli sul dispositivo.
 
-L'applicazione è installabile su dispositivi desktop e mobili, garantendo un accesso rapido e funzionalità offline.
+👉 **Provala subito:** <https://ares2302.github.io/Joule-Calc/>
 
 ![Screenshot Desktop](public/screenshots/screenshot-desktop.png)
 
-## ✨ Caratteristiche Principali
+## ✨ Caratteristiche
 
-*   **Calcolatore di Energia (Joule)**:
-    *   Calcola l'energia cinetica del proiettile inserendo peso e velocità.
-    *   Supporta unità di misura metriche (grammi, m/s) e imperiali (grani, fps).
-    *   Salva automaticamente ogni calcolo in uno storico dettagliato.
+### Calcolo Joule
 
-*   **Calcolatore di Velocità Inverso**:
-    *   Determina la velocità (in m/s e fps) necessaria per raggiungere un determinato valore di Joule con un pallino di peso specifico.
+- Energia cinetica da peso e velocità, in unità metriche (g, m/s) o
+  imperiali (grani, fps).
+- **Preset rapidi del peso**: 0,20 / 0,25 / 0,28 / 0,30 g con un tocco
+  (convertiti automaticamente in grani in modalità imperiale).
+- **Avviso ben visibile sopra 1 J** e tre decimali vicino al limite
+  (0,90–1,10 J), così 0,996 J e 1,004 J si distinguono a colpo d'occhio.
+- **Nome replica / nota** salvato con ogni calcolo (e ricordato per il
+  calcolo successivo).
 
-*   **Compensazione Ottica (MOA/MRAD)**:
-    *   Aiuta a regolare le torrette dell'ottica traducendo lo spostamento del colpo sul bersaglio (in cm) nel numero di "click" necessari.
-    *   Supporta sia MOA (Minute of Angle) che MRAD (Milliradian).
-    *   Permette di configurare il valore di correzione per ogni click (es. 1/4 MOA, 0.1 MRAD).
+### Modalità cronografo
 
-*   **Storico Avanzato**:
-    *   I calcoli vengono raggruppati per peso del pallino.
-    *   Visualizza la media dei Joule per ogni gruppo.
-    *   Permette di ordinare i risultati per data o per valore di Joule.
-    *   Funzionalità di eliminazione per singoli calcoli o interi gruppi.
+- Aggiungi i tiri di una serie e rimuovili singolarmente.
+- Media, minimo, massimo, scarto e deviazione standard delle velocità,
+  più Joule medio/min/max calcolati con il peso impostato.
+- Salva la media della serie nello storico con un tocco.
 
-*   **Esportazione e Condivisione**:
-    *   Copia un riepilogo testuale dello storico o di un singolo gruppo.
-    *   Esporta l'intero storico in formato CSV per l'analisi in fogli di calcolo.
-    *   Condividi i risultati tramite le funzionalità native del dispositivo.
+### Calcolo velocità target
 
-*   **Esperienza PWA Completa**:
-    *   **Installabile**: Aggiungi Joule-Calc alla schermata principale del tuo dispositivo per un accesso rapido.
-    *   **Funzionamento Offline**: Il Service Worker garantisce che l'app funzioni anche senza connessione a internet.
-    *   **Interfaccia Adattiva**: Design ottimizzato per desktop e mobile.
-    *   **Tema Chiaro/Scuro**: Scegli il tema che preferisci.
-    *   **Window Controls Overlay**: Su desktop, l'app utilizza un'area della barra del titolo personalizzata per un look più nativo.
+- Velocità (m/s e fps) necessaria per raggiungere un dato valore di Joule
+  con un peso pallino a scelta, preset inclusi.
 
-## 🛠️ Tecnologie Utilizzate
+### Compensazione ottica (MOA/MRAD)
 
-*   **Vite**: Build tool per lo sviluppo web moderno e veloce.
-*   **JavaScript (ES Modules)**: Logica dell'applicazione strutturata in moduli.
-*   **Tailwind CSS**: Framework CSS utility-first per un design rapido e personalizzato.
-*   **Vite PWA Plugin**: Per la generazione del Service Worker (con Workbox) e l'integrazione delle funzionalità PWA.
+- Traduce lo spostamento del colpo sul bersaglio (cm) in click sulle
+  torrette, con valore per click configurabile (1/4, 1/2, 1/8, 1 MOA;
+  0,1 o 0,05 MRAD).
+- **Direzione esplicita**: ALZA/ABBASSA e VERSO DESTRA/SINISTRA, con
+  valore firmato (+ = alza / verso sinistra, − = abbassa / verso destra).
+- Deviazioni negative ammesse: ribaltano la direzione selezionata.
 
-## 🚀 Avvio in Locale
+### Storico, backup e condivisione
 
-Per eseguire il progetto sul tuo computer, segui questi passaggi:
+- Storico raggruppato per peso con medie, ordinamento e massimo Joule;
+  **filtro per replica**.
+- **Backup/ripristino JSON** dello storico su file, con validazione e
+  conferma prima di sostituire i dati attuali. I backup e gli storici
+  delle versioni precedenti restano compatibili.
+- Esportazione CSV (con colonna replica), copia testuale, stampa/PDF e
+  condivisione nativa.
 
-1.  **Clona il repository**:
-    ```bash
-    git clone https://github.com/ARES2302/Joule-Calc.git
-    cd Joule-Calc
-    ```
+### Esperienza PWA
 
-2.  **Installa le dipendenze**:
-    Assicurati di avere [Node.js](https://nodejs.org/) installato.
-    ```bash
-    npm install
-    ```
+- Installabile su mobile e desktop, funzionamento offline, tema
+  chiaro/scuro, pulsanti grandi e leggibili anche al sole sul campo.
 
-3.  **Avvia il server di sviluppo**:
-    ```bash
-    npm run dev
-    ```
+## 📲 Installazione come app
 
-4.  Apri il browser e naviga all'indirizzo fornito nel terminale (solitamente `http://localhost:5173`).
+1. Apri <https://ares2302.github.io/Joule-Calc/> dal browser.
+2. Se compare il banner, tocca **Installa**; in alternativa usa il menu del
+   browser → "Aggiungi a schermata Home" (mobile) o l'icona di
+   installazione nella barra degli indirizzi (desktop).
+3. L'app si apre a tutto schermo e funziona anche senza connessione.
 
-##  Build per la Produzione
+## 🛠️ Tecnologie
 
-Per creare la versione ottimizzata per il deploy:
+- **Vite** + **JavaScript (ES Modules)**
+- **Tailwind CSS**
+- **Vite PWA Plugin** (Workbox) per service worker e offline
+- Test automatici con il runner integrato di Node (`node --test`), senza
+  dipendenze aggiuntive
+
+Struttura principale: `src/main.js` (collegamenti UI), `src/modules/`
+(`calculators.js` calcoli puri, `history.js` storico, `backup.js`
+backup/validazione, `features.js` preset/cronografo/backup/filtro,
+`ui.js`), `src/constants.js`, `src/dom.js`, `tests/`.
+
+## 🚀 Sviluppo locale
+
+Richiede [Node.js](https://nodejs.org/).
 
 ```bash
-npm run build
+git clone https://github.com/Ares2302/Joule-Calc.git
+cd Joule-Calc
+npm install
+npm run dev      # server di sviluppo
+npm test         # test automatici sui calcoli e sul backup
+npm run build    # build di produzione in dist/
+npm run preview  # anteprima della build
 ```
 
-I file verranno generati nella cartella `dist`. Puoi testare la build in locale con:
+## 📄 Licenza
 
-```bash
-npm run preview
-```
-
----
+Distribuito con licenza [MIT](LICENSE) © Ares2302.

@@ -19,8 +19,9 @@ export const nascondiModale = (modalElement) => {
     document.body.style.overflow = '';
 };
 
-export const mostraConfermaModale = (message, callback) => {
+export const mostraConfermaModale = (message, callback, confirmLabel = 'Sì, elimina') => {
     DOM.confirmationModalMessage.textContent = message;
+    DOM.confirmYesBtn.textContent = confirmLabel;
     pendingAction = callback;
     mostraModale(DOM.confirmationModal);
 };
